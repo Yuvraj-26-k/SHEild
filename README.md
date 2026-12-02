@@ -152,10 +152,15 @@ API documentation: `http://127.0.0.1:8000/docs`
 
 ## 🔐 Security & Privacy
 
+Contacts and reports are locked by default. Set a random, private `SHEILD_OPERATOR_TOKEN` of at least 32 characters in the backend environment before startup. Enter it under **Trusted Circle** or **Incident Reports** to unlock private records. The browser holds the key in memory and clears it on refresh or when you lock records. The public map stays available. This shared key is intended for a single local operator. Avoid storing sensitive information in the prototype database.
+
+
 - API keys and secrets must never be committed to GitHub.
 - Incident information should include sources and dates.
 - Approximate locations must be clearly identified.
 - Personal information should be protected through appropriate security controls.
+
+The backend initializes its local SQLite database on startup. Keep that file and its SQLite sidecars outside version control because they can contain contact details and incident descriptions.
 
 ## 📍 Project Information
 
