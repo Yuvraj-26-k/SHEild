@@ -157,6 +157,8 @@ API documentation: `http://127.0.0.1:8000/docs`
 - Approximate locations must be clearly identified.
 - Personal information should be protected through appropriate security controls.
 
+The backend initializes its local SQLite database on startup. Keep that file and its SQLite sidecars outside version control because they can contain contact details and incident descriptions.
+
 ## 📍 Project Information
 
 | Detail | Information |
