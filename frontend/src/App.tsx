@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import "./App.css";
 
@@ -188,23 +188,58 @@ function App() {
   const [saving, setSaving] = useState(false);
   const [mapLoading, setMapLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [operatorKey, setOperatorKey] = useState("");
+  const [unlocked, setUnlocked] = useState(false);
+  const activeKey = useRef("");
+
+  function unlockRecords(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const key = String(form.get("operator-key") ?? "").trim();
+    if (!key) return;
+    activeKey.current = key;
+    setOperatorKey(key);
+    setMessage("");
+    event.currentTarget.reset();
+  }
+
+  function lockRecords() {
+    activeKey.current = "";
+    setOperatorKey("");
+    setUnlocked(false);
+    setContacts([]);
+    setReports([]);
+    setName("");
+    setPhone("");
+    setDescription("");
+  }
 
   const loadDashboard = useCallback(async () => {
+    if (!operatorKey) return;
+    const headers = { Authorization: "Bearer " + operatorKey };
     try {
       const [contactResponse, reportResponse] = await Promise.all([
-        fetch(`${API_BASE}/contacts`),
-        fetch(`${API_BASE}/reports`),
+        fetch(`${API_BASE}/contacts`, { headers }),
+        fetch(`${API_BASE}/reports`, { headers }),
       ]);
       const [contactData, reportData] = await Promise.all([
         readJson<Contact[]>(contactResponse),
         readJson<Report[]>(reportResponse),
       ]);
+      if (activeKey.current !== operatorKey) return;
+      setUnlocked(true);
       setContacts(Array.isArray(contactData) ? contactData : []);
       setReports(Array.isArray(reportData) ? reportData : []);
     } catch (error) {
+      if (activeKey.current !== operatorKey) return;
+      activeKey.current = "";
+      setOperatorKey("");
+      setUnlocked(false);
+      setContacts([]);
+      setReports([]);
       setMessage(error instanceof Error ? error.message : "Could not load dashboard data.");
     }
-  }, []);
+  }, [operatorKey]);
 
   const loadAmritsarData = useCallback(async () => {
     setMapLoading(true);
@@ -233,8 +268,12 @@ function App() {
   }, [loadDashboard, loadAmritsarData]);
 
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    void loadAmritsarData();
+  }, [loadAmritsarData]);
+
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
 
   const visiblePlaces = useMemo(() => {
     return places.filter((place) => {
@@ -251,7 +290,7 @@ function App() {
     try {
       const response = await fetch(`${API_BASE}/contacts`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + operatorKey },
         body: JSON.stringify({ name: name.trim(), phone: phone.trim() }),
       });
       await readJson<unknown>(response);
@@ -269,7 +308,7 @@ function App() {
   async function deleteContact(id: number) {
     if (!window.confirm("Remove this trusted contact?")) return;
     try {
-      const response = await fetch(`${API_BASE}/contacts/${id}`, { method: "DELETE" });
+      const response = await fetch(`${API_BASE}/contacts/${id}`, { method: "DELETE", headers: { Authorization: "Bearer " + operatorKey } });
       await readJson<unknown>(response);
       setMessage("Contact removed.");
       await loadDashboard();
@@ -284,7 +323,7 @@ function App() {
     try {
       const response = await fetch(`${API_BASE}/reports`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + operatorKey },
         body: JSON.stringify({ category, description: description.trim() }),
       });
       const result = await readJson<{ id?: number }>(response);
@@ -335,8 +374,8 @@ function App() {
         </div>
 
         <div className="stats-grid">
-          <div className="stat-card"><span>TRUSTED CONTACTS</span><strong>{contacts.length}</strong></div>
-          <div className="stat-card"><span>INCIDENT REPORTS</span><strong>{reports.length}</strong></div>
+          <div className="stat-card"><span>TRUSTED CONTACTS</span><strong>{unlocked ? contacts.length : "Locked"}</strong></div>
+          <div className="stat-card"><span>INCIDENT REPORTS</span><strong>{unlocked ? reports.length : "Locked"}</strong></div>
           <div className="stat-card"><span>MAP FACILITIES</span><strong>{places.length}</strong></div>
         </div>
 
@@ -456,7 +495,22 @@ function App() {
           </>
         )}
 
-        {activeTab === "contacts" && (
+        {(activeTab === "contacts" || activeTab === "reports") && (
+          <section className="tool-card">
+            <h2>Private records</h2>
+            {unlocked ? (
+              <button className="remove-button" type="button" onClick={lockRecords}>Lock records</button>
+            ) : (
+              <form className="contact-form" onSubmit={unlockRecords}>
+                <label htmlFor="operator-key">Operator key</label>
+                <input id="operator-key" name="operator-key" type="password" required />
+                <button type="submit" disabled={Boolean(operatorKey)}>Unlock records</button>
+              </form>
+            )}
+          </section>
+        )}
+
+        {activeTab === "contacts" && unlocked && (
           <section className="tool-card">
             <p className="eyebrow">YOUR SUPPORT NETWORK</p>
             <h2>Trusted Circle</h2>
@@ -476,7 +530,7 @@ function App() {
           </section>
         )}
 
-        {activeTab === "reports" && (
+        {activeTab === "reports" && unlocked && (
           <section className="report-area">
             <div className="tool-card">
               <p className="eyebrow">PRIVATE PROTOTYPE LOG</p>

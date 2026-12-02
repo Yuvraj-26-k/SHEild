@@ -1,15 +1,30 @@
-
+import os
+from contextlib import closing
+from secrets import compare_digest
 import re
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from app.database import get_connection
 
 router = APIRouter(prefix="/api/safety", tags=["SHEild Safety"])
+
+
+operator_auth = HTTPBearer(auto_error=False)
+
+
+def require_operator(credentials: HTTPAuthorizationCredentials | None = Depends(operator_auth)):
+    expected = os.environ.get("SHEILD_OPERATOR_TOKEN", "")
+    if len(expected) < 32:
+        raise HTTPException(status_code=503, detail="Set a strong SHEILD_OPERATOR_TOKEN on the backend.")
+    if credentials is None or not compare_digest(credentials.credentials.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Operator key required.", headers={"WWW-Authenticate": "Bearer"})
+
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
@@ -37,9 +52,9 @@ def validate_phone(phone: str):
         raise HTTPException(status_code=400, detail="Invalid phone number.")
 
 
-@router.get("/contacts")
+@router.get("/contacts", dependencies=[Depends(require_operator)])
 def get_contacts():
-    with get_connection() as connection:
+    with closing(get_connection()) as connection:
         rows = connection.execute(
             "SELECT id, name, phone, created_at FROM trusted_contacts ORDER BY id DESC"
         ).fetchall()
@@ -47,7 +62,7 @@ def get_contacts():
     return [dict(row) for row in rows]
 
 
-@router.post("/contacts", status_code=201)
+@router.post("/contacts", status_code=201, dependencies=[Depends(require_operator)])
 def add_contact(contact: ContactCreate):
     name = contact.name.strip()
     phone = contact.phone.strip()
@@ -58,7 +73,7 @@ def add_contact(contact: ContactCreate):
     validate_phone(phone)
 
     try:
-        with get_connection() as connection:
+        with closing(get_connection()) as connection:
             cursor = connection.execute(
                 "INSERT INTO trusted_contacts (name, phone) VALUES (?, ?)",
                 (name, phone)
@@ -76,9 +91,9 @@ def add_contact(contact: ContactCreate):
         raise HTTPException(status_code=409, detail="This phone number already exists.")
 
 
-@router.delete("/contacts/{contact_id}")
+@router.delete("/contacts/{contact_id}", dependencies=[Depends(require_operator)])
 def delete_contact(contact_id: int):
-    with get_connection() as connection:
+    with closing(get_connection()) as connection:
         cursor = connection.execute(
             "DELETE FROM trusted_contacts WHERE id = ?",
             (contact_id,)
@@ -91,7 +106,7 @@ def delete_contact(contact_id: int):
     return {"message": "Contact deleted."}
 
 
-@router.post("/reports", status_code=201)
+@router.post("/reports", status_code=201, dependencies=[Depends(require_operator)])
 def create_report(report: IncidentCreate):
     category = report.category.strip()
     description = report.description.strip()
@@ -99,7 +114,7 @@ def create_report(report: IncidentCreate):
     if len(category) < 2 or len(description) < 5:
         raise HTTPException(status_code=400, detail="Invalid report details.")
 
-    with get_connection() as connection:
+    with closing(get_connection()) as connection:
         cursor = connection.execute(
             "INSERT INTO incident_reports (category, description) VALUES (?, ?)",
             (category, description)
@@ -117,9 +132,9 @@ def create_report(report: IncidentCreate):
     return dict(row)
 
 
-@router.get("/reports")
+@router.get("/reports", dependencies=[Depends(require_operator)])
 def get_reports():
-    with get_connection() as connection:
+    with closing(get_connection()) as connection:
         rows = connection.execute(
             """
             SELECT id, category, description, created_at, status
