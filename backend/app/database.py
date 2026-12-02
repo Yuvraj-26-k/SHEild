@@ -1,5 +1,6 @@
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 DATABASE_PATH = Path(__file__).resolve().parent / "sheild.db"
@@ -12,7 +13,7 @@ def get_connection():
 
 
 def init_db():
-    with get_connection() as connection:
+    with closing(get_connection()) as connection, connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS trusted_contacts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
